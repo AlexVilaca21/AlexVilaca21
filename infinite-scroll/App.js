@@ -3,10 +3,21 @@ import React, { useState, useEffect, useRef } from "react";
 const API_URL = "https://frontend-test-api.vercel.app/api/v1/items";
 const FALLBACK_URL = "https://jsonplaceholder.typicode.com/posts";
 const LIMIT = 10;
+const DEBOUNCE_MS = 300;
+
+function debounce(fn, wait) {
+  let timer;
+  const debounced = (...args) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), wait);
+  };
+  debounced.cancel = () => clearTimeout(timer);
+  return debounced;
+}
 
 const App = () => {
   const [items, setItems] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
   const sentinelRef = useRef(null);
@@ -19,7 +30,7 @@ const App = () => {
       if (loadingRef.current || !hasMore) return;
 
       loadingRef.current = true;
-      setLoading(true);
+      setIsLoading(true);
 
       try {
         let data;
@@ -51,7 +62,7 @@ const App = () => {
         if (!cancelled) setHasMore(false);
       } finally {
         loadingRef.current = false;
-        if (!cancelled) setLoading(false);
+        if (!cancelled) setIsLoading(false);
       }
     };
 
@@ -66,17 +77,27 @@ const App = () => {
     const sentinel = sentinelRef.current;
     if (!sentinel) return;
 
+    const requestNextPage = debounce(() => {
+      if (hasMore && !loadingRef.current) {
+        setPage((prev) => prev + 1);
+      }
+    }, DEBOUNCE_MS);
+
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries[0].isIntersecting && hasMore && !loadingRef.current) {
-          setPage((prev) => prev + 1);
+          requestNextPage();
         }
       },
       { root: null, rootMargin: "100px", threshold: 0 }
     );
 
     observer.observe(sentinel);
-    return () => observer.disconnect();
+
+    return () => {
+      observer.disconnect();
+      requestNextPage.cancel();
+    };
   }, [hasMore, items.length]);
 
   return (
@@ -91,8 +112,15 @@ const App = () => {
       </ul>
 
       <div ref={sentinelRef} />
-      {loading && <p>Loading more items...</p>}
-      {!hasMore && items.length > 0 && <p>No more items.</p>}
+
+      {isLoading && (
+        <div className="loading" aria-busy="true" aria-live="polite">
+          Loading more items...
+        </div>
+      )}
+      {!hasMore && items.length > 0 && !isLoading && (
+        <p>No more items.</p>
+      )}
     </div>
   );
 };

@@ -111,6 +111,10 @@
       padding: 1.25rem;
       color: var(--muted);
       font-size: 0.9rem;
+      border-top: 1px solid var(--border);
+      background: rgba(0, 0, 0, 0.15);
+      position: sticky;
+      bottom: 0;
     }
 
     #loading.is-visible {
@@ -167,13 +171,17 @@
 
   <script>
     const BATCH_SIZE = 10;
+    const DEBOUNCE_MS = 300;
+    const LOAD_DELAY_MS = 400;
+    const MAX_ITEMS = 500;
+
     const listEl = document.getElementById("list");
     const loadingEl = document.getElementById("loading");
     const sentinel = document.getElementById("sentinel");
 
     let nextIndex = 1;
     let isLoading = false;
-    const MAX_ITEMS = 500;
+    let debounceTimer = null;
 
     const titles = [
       "Morning briefing",
@@ -185,6 +193,13 @@
       "Metrics snapshot",
       "Infra health report",
     ];
+
+    function debounce(fn, wait) {
+      return (...args) => {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => fn(...args), wait);
+      };
+    }
 
     function createItem(index) {
       const item = document.createElement("div");
@@ -206,14 +221,17 @@
       isLoading = visible;
       loadingEl.classList.toggle("is-visible", visible);
       loadingEl.style.display = visible ? "flex" : "none";
+      loadingEl.setAttribute("aria-busy", visible ? "true" : "false");
     }
 
-    function loadMore() {
+    async function loadMore() {
       if (isLoading || nextIndex > MAX_ITEMS) return;
 
       setLoading(true);
 
-      // Append immediately — no artificial delay between bottom and new content
+      // Brief wait so the bottom isLoading indicator is visible
+      await new Promise((resolve) => setTimeout(resolve, LOAD_DELAY_MS));
+
       const fragment = document.createDocumentFragment();
 
       for (let i = 0; i < BATCH_SIZE; i += 1) {
@@ -235,10 +253,12 @@
       });
     }
 
+    const debouncedLoadMore = debounce(loadMore, DEBOUNCE_MS);
+
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting) {
-          loadMore();
+        if (entries[0].isIntersecting && !isLoading) {
+          debouncedLoadMore();
         }
       },
       {
